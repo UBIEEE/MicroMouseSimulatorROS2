@@ -1,0 +1,31 @@
+# Vim
+*.sw?
+.sw?
+
+# Temp files
+*~
+
+# macOS
+.DS_Store
+
+# ImGui
+imgui.ini
+
+# Build directories
+[Bb]uild*/
+
+# Clangd
+.cache/
+
+# VSCode
+.vscode/
+
+# JetBrains
+.idea/
+
+# Zed
+.zed/
+
+# ImGui generated files
+imgui.ini
+
