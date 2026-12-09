@@ -1,0 +1,57 @@
+# MicroMouse simulator configuration.
+#
+# Every setting is optional: anything left out keeps the default value shown here, so this file is the same as running
+# without a configuration. Lists (outline, buttons, sensors) replace the default list as a whole.
+#
+# Lengths are in millimeters and angles in degrees. Points on the robot use the ROS convention (REP 103): the origin is
+# the robot's center of rotation (the middle of its axle), +x is forward and +y is to the left. Angles are
+# counter-clockwise from forward.
+
+# Maze to load at startup, relative to this file. Leave out for an empty 16x16 maze.
+# maze_file: ../mazes/example.txt
+
+maze:
+  cell_width: 180     # Distance between the centers of neighboring posts. Use 90 for half-size mazes.
+  wall_thickness: 12  # Use 6 for half-size mazes.
+
+robot:
+  # Used for collisions and drawing, in order around the robot (either direction).
+  outline:
+    - [-30, -35]
+    - [33, -35]
+    - [46.75, -15.25]
+    - [46.75, 15.25]
+    - [33, 35]
+    - [-30, 35]
+
+  track_width: 62           # Distance between the wheels' contact points.
+  wheel_diameter: 23.5
+  encoder_resolution: 1024  # Ticks per wheel revolution.
+
+  battery_voltage: 8.4      # V, published on battery/voltage.
+
+  # Each button gets a buttons/<name> topic and a button in the GUI.
+  buttons: [a, b, c, d]
+
+  ir:
+    # Readings are the normalized reflected intensity, falling off with the square of the distance: 1 at or closer
+    # than saturation_distance, and 0 beyond max_range.
+    saturation_distance: 30
+    max_range: 150
+
+    # Angles off-axis at which the emitter's output, or the receiver's sensitivity, drops to 50%. 0 reduces the beam to
+    # a single exact ray.
+    emitter_half_angle: 5
+    receiver_half_angle: 30
+
+    # Each sensor gets ir/<name>/reading and ir/<name>/emitter topics.
+    sensors:
+      - {name: front_left, x: 24.4506, y: 30.1236, angle: 7}
+      - {name: side_left, x: 39.6711, y: -13.3672, angle: 54}
+      - {name: side_right, x: 39.6711, y: 13.3672, angle: -54}
+      - {name: front_right, x: 24.4506, y: -30.1236, angle: -7}
+
+simulation:
+  publish_rate: 200    # Hz, for all published topics. At most 1000.
+  collisions: true     # Whether walls stop the robot.
+  cmd_vel_timeout: 0   # s, stop the robot if no cmd_vel message arrives for this long. 0 disables.
