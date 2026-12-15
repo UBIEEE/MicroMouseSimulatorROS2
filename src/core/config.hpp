@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <string>
@@ -24,6 +26,9 @@ struct IRSensorConfig
     std::string Name;
     Point Position;
     double Angle = 0.0;
+
+    // Within 45 degrees of straight ahead.
+    bool FacesForward() const;
 
     bool operator==(const IRSensorConfig &) const = default;
 };
@@ -90,6 +95,54 @@ struct SimulationConfig
     bool operator==(const SimulationConfig &) const = default;
 };
 
+/**
+ * Imperfections of the robot's hardware, like a real robot's: sensor noise and bias, and wheels that don't match the
+ * configuration. The defaults are plausible values for a real robot (guesses at typical values, not measurements), but
+ * they only apply once enabled.
+ */
+struct ErrorConfig
+{
+    bool Enabled = false;
+
+    // For the noise, so that a simulation can be repeated exactly.
+    int Seed = 1;
+
+    // IMU, per axis of the robot (X forward, Y left, Z up): a constant bias plus white noise, sampled every step.
+    std::array<double, 3> GyroBias = {0.2, -0.3, 0.5};            // deg/s
+    double GyroNoise = 0.15;                                      // deg/s, standard deviation
+    double GyroScale = 1.01;                                      // Measured / actual yaw rate.
+    std::array<double, 3> AccelerometerBias = {-0.15, -0.1, 0.2}; // m/s^2
+    double AccelerometerNoise = 0.02;                             // m/s^2, standard deviation
+
+    // Actual / configured wheel diameter. Scales how far the robot moves per encoder tick.
+    double LeftWheelDiameterScale = 1.01;
+    double RightWheelDiameterScale = 0.995;
+
+    // Effective / configured track width. Tires scrub when turning, so a real robot turns as if its track were wider
+    // than it is, which is less than its encoders say.
+    double TrackWidthScale = 1.03;
+
+    // Wheel slip, in s^2/m: the wheels turn (1 + SlipPerAcceleration * a) times as fast as the robot moves, where a is
+    // the commanded forward acceleration in m/s^2. So they spin when accelerating, and skid when braking.
+    double SlipPerAcceleration = 0.003;
+
+    // IR reading = gain * ideal reading + ambient + noise, clamped to [0, 1]. Ambient light and noise are there whether
+    // or not the emitter is on. The gains are in the order of the sensors, and repeat if there are more sensors.
+    std::vector<double> IRGain = {1.08, 0.94, 0.97, 1.04};
+    double IRAmbient = 0.01;
+    double IRNoise = 0.005; // Standard deviation
+
+    double GetIRGain(size_t sensorIndex) const
+    {
+        return IRGain.empty() ? 1.0 : IRGain[sensorIndex % IRGain.size()];
+    }
+
+    // No errors at all.
+    static ErrorConfig Ideal();
+
+    bool operator==(const ErrorConfig &) const = default;
+};
+
 // Loaded from a YAML file, see config/example.yaml. The defaults are those of the robot this simulator was first made
 // for.
 struct Config
@@ -98,6 +151,7 @@ struct Config
     MazeConfig Maze;
     RobotConfig Robot;
     SimulationConfig Simulation;
+    ErrorConfig Errors;
 
     bool operator==(const Config &) const = default;
 

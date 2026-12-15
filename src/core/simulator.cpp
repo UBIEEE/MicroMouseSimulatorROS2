@@ -20,9 +20,15 @@ constexpr double kStraightLineEpsilon = 1e-9; // rad/s
 constexpr double kCollisionTolerance = 1e-3; // mm
 
 constexpr size_t kAccelerometerWindowSteps = 10;
+constexpr double kStandardGravity = 9.80665; // m/s^2
+
+constexpr double kMaxWheelSlip = 0.5;
 
 constexpr size_t kIRRaysPerBeam = 31;
 constexpr double kIRBeamSpread = 2.5; // Sample out to this many combined half-intensity angles either side.
+
+// How far away a waved hand is, in saturation distances. Its reading is about 1 / kHandDistance^2.
+constexpr double kHandDistance = 2.0;
 
 constexpr double DegreesToRadians(double degrees)
 {
@@ -35,6 +41,16 @@ std::pair<double, double> RobotToWorld(const Pose &pose, const Point &point)
     const double c = std::cos(pose.Heading);
     const double s = std::sin(pose.Heading);
     return {pose.X + point.X * c - point.Y * s, pose.Y + point.X * s + point.Y * c};
+}
+
+// Add the newest velocity to a history of kAccelerometerWindowSteps, and get the average acceleration over it.
+double UpdateAcceleration(std::deque<double> &velocityHistory, double velocity)
+{
+    velocityHistory.pop_front();
+    velocityHistory.push_back(velocity);
+
+    const double window = static_cast<double>(kAccelerometerWindowSteps) * Simulator::kStepPeriod;
+    return (velocityHistory.back() - velocityHistory.front()) / window;
 }
 
 int64_t GetTickPosition(double angle, int resolution)
@@ -109,6 +125,7 @@ void Simulator::Step()
     m_steps++;
 
     SimulateMovement();
+    SimulateIMUErrors();
     SimulateVision();
     SimulateButtons();
 }
@@ -124,13 +141,24 @@ void Simulator::SimulateMovement()
         m_commandedAngularVelocity = 0.0;
     }
 
-    // Without a motor model, the robot moves at exactly the commanded velocities.
-    m_linearVelocity = m_commandedLinearVelocity;
-    m_angularVelocity = m_commandedAngularVelocity;
-
+    // There's no motor model: the wheels turn at exactly the speeds that would move the configured robot at the
+    // commanded velocities. The encoders measure these.
     const double trackWidth = robot.TrackWidth / 1000.0; // m
-    double leftWheelVelocity = m_linearVelocity - m_angularVelocity * trackWidth / 2.0;
-    double rightWheelVelocity = m_linearVelocity + m_angularVelocity * trackWidth / 2.0;
+    const double leftWheelVelocity = m_commandedLinearVelocity - m_commandedAngularVelocity * trackWidth / 2.0;
+    const double rightWheelVelocity = m_commandedLinearVelocity + m_commandedAngularVelocity * trackWidth / 2.0;
+
+    // How the robot really moves depends on its actual wheels, which slip and can differ from the configuration.
+    {
+        const double wheelAcceleration = UpdateAcceleration(m_wheelVelocityHistory, m_commandedLinearVelocity);
+        const double slip =
+            std::clamp(m_activeErrors.SlipPerAcceleration * wheelAcceleration, -kMaxWheelSlip, kMaxWheelSlip);
+
+        const double leftGroundVelocity = leftWheelVelocity * m_activeErrors.LeftWheelDiameterScale / (1.0 + slip);
+        const double rightGroundVelocity = rightWheelVelocity * m_activeErrors.RightWheelDiameterScale / (1.0 + slip);
+
+        m_linearVelocity = (leftGroundVelocity + rightGroundVelocity) / 2.0;
+        m_angularVelocity = (rightGroundVelocity - leftGroundVelocity) / (trackWidth * m_activeErrors.TrackWidthScale);
+    }
 
     // Velocities are held constant over the step, so the robot follows an exact arc.
     {
@@ -166,14 +194,7 @@ void Simulator::SimulateMovement()
         }
     }
 
-    // Accelerometer
-    {
-        m_linearVelocityHistory.pop_front();
-        m_linearVelocityHistory.push_back(m_linearVelocity);
-
-        const double window = static_cast<double>(kAccelerometerWindowSteps) * kStepPeriod;
-        m_forwardAcceleration = (m_linearVelocityHistory.back() - m_linearVelocityHistory.front()) / window;
-    }
+    m_forwardAcceleration = UpdateAcceleration(m_linearVelocityHistory, m_linearVelocity);
 
     // Encoders, from the absolute wheel angles so that no tick is lost or counted twice.
     {
@@ -184,6 +205,21 @@ void Simulator::SimulateMovement()
         m_leftEncoder = GetTickPosition(m_leftWheelRotation, robot.EncoderResolution);
         m_rightEncoder = GetTickPosition(m_rightWheelRotation, robot.EncoderResolution);
     }
+}
+
+void Simulator::SimulateIMUErrors()
+{
+    for (size_t axis = 0; axis < 3; axis++)
+    {
+        m_gyroErrors[axis] = DegreesToRadians(m_activeErrors.GyroBias[axis] + SampleNoise(m_activeErrors.GyroNoise));
+        m_accelerometerErrors[axis] =
+            m_activeErrors.AccelerometerBias[axis] + SampleNoise(m_activeErrors.AccelerometerNoise);
+    }
+}
+
+double Simulator::SampleNoise(double standardDeviation)
+{
+    return standardDeviation == 0.0 ? 0.0 : standardDeviation * m_standardNormal(m_random);
 }
 
 void Simulator::BuildIRBeamFan()
@@ -239,17 +275,17 @@ void Simulator::SimulateVision()
     for (size_t i = 0; i < ir.Sensors.size(); i++)
     {
         const IRSensorConfig &sensor = ir.Sensors[i];
-        const auto [worldX, worldY] = RobotToWorld(m_pose, sensor.Position);
-        const double axisAngle = m_pose.Heading + DegreesToRadians(sensor.Angle);
+        m_irHitDistances[i] = CastIRRay(sensor, 0.0, /*cosIncidence=*/nullptr);
 
-        m_irHitDistances[i] =
-            CastRay(worldX, worldY, std::cos(axisAngle), std::sin(axisAngle), ir.MaxRange, /*cosIncidence=*/nullptr);
+        // Ambient light and noise are there whether or not the emitter is on.
+        const double ambient = m_activeErrors.IRAmbient + SampleNoise(m_activeErrors.IRNoise);
 
         if (!m_irEmittersOn[i])
         {
-            m_irReadings[i] = 0.0f;
+            m_irReadings[i] = static_cast<float>(std::clamp(ambient, 0.0, 1.0));
             continue;
         }
+        m_irLastLitTimes[i] = GetTimeUnlocked();
 
         /**
          * Sum the light returned along each ray of the fan. Each ray covers a fixed slice of angle, so the patch of
@@ -260,10 +296,8 @@ void Simulator::SimulateVision()
         double intensity = 0.0;
         for (size_t ray = 0; ray < m_irRayAngles.size(); ray++)
         {
-            const double angle = axisAngle + m_irRayAngles[ray];
             double cosIncidence = 1.0;
-            const std::optional<double> distance =
-                CastRay(worldX, worldY, std::cos(angle), std::sin(angle), ir.MaxRange, &cosIncidence);
+            const std::optional<double> distance = CastIRRay(sensor, m_irRayAngles[ray], &cosIncidence);
             if (!distance)
             {
                 continue;
@@ -273,6 +307,7 @@ void Simulator::SimulateVision()
             intensity += m_irRayWeights[ray] * ratio * ratio * cosIncidence;
         }
 
+        intensity = m_activeErrors.GetIRGain(i) * std::min(intensity, 1.0) + ambient;
         m_irReadings[i] = static_cast<float>(std::clamp(intensity, 0.0, 1.0));
     }
 }
@@ -374,6 +409,30 @@ std::optional<double> Simulator::CastRay(double originX, double originY, double 
     return closest;
 }
 
+std::optional<double> Simulator::CastIRRay(const IRSensorConfig &sensor, double angle, double *cosIncidence) const
+{
+    const IRConfig &ir = m_config->Robot.IR;
+    const auto [worldX, worldY] = RobotToWorld(m_pose, sensor.Position);
+    const double worldAngle = m_pose.Heading + DegreesToRadians(sensor.Angle) + angle;
+
+    const std::optional<double> distance =
+        CastRay(worldX, worldY, std::cos(worldAngle), std::sin(worldAngle), ir.MaxRange, cosIncidence);
+
+    const double handDistance = std::min(kHandDistance * ir.SaturationDistance, ir.MaxRange);
+    const bool isHandPresent = GetTimeUnlocked() < m_handEndTime && sensor.FacesForward();
+    if (!isHandPresent || (distance && *distance <= handDistance))
+    {
+        return distance;
+    }
+
+    // The hand fills the beam, facing the sensor.
+    if (cosIncidence)
+    {
+        *cosIncidence = 1.0;
+    }
+    return handDistance;
+}
+
 void Simulator::RebuildWallBoxes()
 {
     m_wallBoxes.clear();
@@ -437,9 +496,19 @@ SimulatorState Simulator::GetState() const
         .AngularVelocity = m_angularVelocity,
         .CommandedLinearVelocity = m_commandedLinearVelocity,
         .CommandedAngularVelocity = m_commandedAngularVelocity,
-        .ForwardAcceleration = m_forwardAcceleration,
-        // Centripetal acceleration points towards the center of the turn: left when turning counter-clockwise.
-        .LeftAcceleration = m_linearVelocity * m_angularVelocity,
+        .Gyro =
+            {
+                m_gyroErrors[0],
+                m_gyroErrors[1],
+                m_activeErrors.GyroScale * m_angularVelocity + m_gyroErrors[2],
+            },
+        .Accelerometer =
+            {
+                m_forwardAcceleration + m_accelerometerErrors[0],
+                // Centripetal acceleration points towards the center of the turn: left when turning counter-clockwise.
+                m_linearVelocity * m_angularVelocity + m_accelerometerErrors[1],
+                kStandardGravity + m_accelerometerErrors[2],
+            },
         .LeftEncoder = m_leftEncoder,
         .RightEncoder = m_rightEncoder,
         .IRReadings = m_irReadings,
@@ -456,6 +525,35 @@ SimulatorState Simulator::GetState() const
         .BatteryVoltage = m_batteryVoltage,
         .BuzzerFrequency = m_buzzerFrequency,
     };
+}
+
+std::vector<std::vector<IRBeamRay>> Simulator::GetIRBeams() const
+{
+    std::lock_guard lock(m_mutex);
+
+    const IRConfig &ir = m_config->Robot.IR;
+    // The weights add up to 1, and the strongest ray is the one on the axis.
+    const double axisWeight = std::ranges::max(m_irRayWeights);
+
+    std::vector<std::vector<IRBeamRay>> beams(ir.Sensors.size());
+    for (size_t i = 0; i < beams.size(); i++)
+    {
+        if (!m_irLastLitTimes[i] || GetTimeUnlocked() - *m_irLastLitTimes[i] > kIRBeamPersistence)
+        {
+            continue;
+        }
+
+        beams[i].reserve(m_irRayAngles.size());
+        for (size_t ray = 0; ray < m_irRayAngles.size(); ray++)
+        {
+            beams[i].push_back(IRBeamRay{
+                .Angle = m_irRayAngles[ray],
+                .Strength = m_irRayWeights[ray] / axisWeight,
+                .HitDistance = CastIRRay(ir.Sensors[i], m_irRayAngles[ray], /*cosIncidence=*/nullptr),
+            });
+        }
+    }
+    return beams;
 }
 
 //
@@ -509,9 +607,14 @@ void Simulator::ApplyConfigUnlocked(const Config &config)
     m_irEmittersOn.assign(sensorCount, false);
     m_irReadings.assign(sensorCount, 0.0f);
     m_irHitDistances.assign(sensorCount, std::nullopt);
+    m_irLastLitTimes.assign(sensorCount, std::nullopt);
     BuildIRBeamFan();
 
+    m_handEndTime = 0.0;
+
     m_buttons.assign(config.Robot.Buttons.size(), Button());
+
+    SetErrorsUnlocked(config.Errors);
 }
 
 std::shared_ptr<const Config> Simulator::GetConfig() const
@@ -624,6 +727,12 @@ void Simulator::PressButton(size_t buttonIndex, double duration)
     button.IsPressed = true;
 }
 
+void Simulator::WaveHand(double duration)
+{
+    std::lock_guard lock(m_mutex);
+    m_handEndTime = GetTimeUnlocked() + duration;
+}
+
 void Simulator::SetCollisionsEnabled(bool isEnabled)
 {
     std::lock_guard lock(m_mutex);
@@ -638,6 +747,28 @@ bool Simulator::GetCollisionsEnabled() const
 {
     std::lock_guard lock(m_mutex);
     return m_areCollisionsEnabled;
+}
+
+void Simulator::SetErrors(const ErrorConfig &errors)
+{
+    std::lock_guard lock(m_mutex);
+    SetErrorsUnlocked(errors);
+}
+
+void Simulator::SetErrorsUnlocked(const ErrorConfig &errors)
+{
+    m_errors = errors;
+    m_activeErrors = errors.Enabled ? errors : ErrorConfig::Ideal();
+
+    m_random.seed(static_cast<std::mt19937::result_type>(errors.Seed));
+    m_standardNormal.reset();
+    SimulateIMUErrors();
+}
+
+ErrorConfig Simulator::GetErrors() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_errors;
 }
 
 void Simulator::SetPose(const Pose &pose)
@@ -678,6 +809,7 @@ void Simulator::StopUnlocked()
     m_linearVelocity = 0.0;
     m_angularVelocity = 0.0;
     m_linearVelocityHistory.assign(kAccelerometerWindowSteps + 1, 0.0);
+    m_wheelVelocityHistory.assign(kAccelerometerWindowSteps + 1, 0.0);
     m_forwardAcceleration = 0.0;
     m_isColliding = false;
 }

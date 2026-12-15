@@ -9,7 +9,6 @@ namespace mms
 {
 
 static constexpr size_t kQueueDepth = 10;
-static constexpr double kStandardGravity = 9.80665; // m/s^2
 
 static constexpr const char *kRobotFrame = "base_link";
 static constexpr const char *kMazeFrame = "maze";
@@ -162,10 +161,12 @@ void RosBridge::Publish()
         message.header.stamp = now;
         message.header.frame_id = kRobotFrame;
         message.orientation_covariance[0] = -1.0; // No orientation estimate
-        message.angular_velocity.z = state.AngularVelocity;
-        message.linear_acceleration.x = state.ForwardAcceleration;
-        message.linear_acceleration.y = state.LeftAcceleration;
-        message.linear_acceleration.z = kStandardGravity;
+        message.angular_velocity.x = state.Gyro[0];
+        message.angular_velocity.y = state.Gyro[1];
+        message.angular_velocity.z = state.Gyro[2];
+        message.linear_acceleration.x = state.Accelerometer[0];
+        message.linear_acceleration.y = state.Accelerometer[1];
+        message.linear_acceleration.z = state.Accelerometer[2];
         m_imuPublisher->publish(message);
     }
 

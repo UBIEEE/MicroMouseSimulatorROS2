@@ -21,6 +21,7 @@ class ReadingsPage final
     void PresentIRSensorTable(const Config &config, const SimulatorState &state);
     void PresentSensorTable(const Config &config, const SimulatorState &state);
     void PresentButtons(const Config &config);
+    void PresentHandButton(const Config &config);
 
   private:
     Simulator &m_simulator;

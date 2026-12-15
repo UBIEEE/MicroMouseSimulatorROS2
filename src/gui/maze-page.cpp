@@ -30,6 +30,7 @@ static constexpr ImU32 kRobotColor = IM_COL32(0, 80, 255, 255);
 static constexpr ImU32 kCollidingRobotColor = IM_COL32(255, 80, 220, 255);
 static constexpr ImU32 kIRHitColor = IM_COL32(255, 220, 80, 255);
 static constexpr ImU32 kIRMissColor = IM_COL32(255, 220, 80, 110);
+static constexpr float kMinIRRayAlpha = 0.15f; // For the weakest rays of a beam.
 static constexpr ImU32 kErrorColor = IM_COL32(230, 60, 60, 255);
 
 static constexpr float kRadiansToDegrees = 180.0f / std::numbers::pi_v<float>;
@@ -224,6 +225,7 @@ void MazePage::PresentView()
     Scene scene{
         .Configuration = config,
         .State = std::move(state),
+        .IRBeams = m_simulator.GetIRBeams(),
         .CurrentMaze = m_simulator.GetMaze(),
         .Pose =
             RobotPose{
@@ -260,7 +262,7 @@ void MazePage::PresentView()
         DrawWall(drawList, viewport, scene, *hoveredWall, kHoveredWallColor);
     }
     DrawRobot(drawList, viewport, scene);
-    DrawIRSensorLines(drawList, viewport, scene);
+    DrawIRBeams(drawList, viewport, scene);
 }
 
 MazePage::Viewport MazePage::MakeViewport(ImVec2 screenPosition, ImVec2 screenSize, const Scene &scene) const
@@ -452,34 +454,54 @@ void MazePage::DrawRobot(ImDrawList *drawList, const Viewport &viewport, const S
                                    scene.State.IsColliding ? kCollidingRobotColor : kRobotColor);
 }
 
-void MazePage::DrawIRSensorLines(ImDrawList *drawList, const Viewport &viewport, const Scene &scene)
+void MazePage::DrawIRBeams(ImDrawList *drawList, const Viewport &viewport, const Scene &scene)
 {
     const IRConfig &ir = scene.Configuration->Robot.IR;
 
-    // The state can be from an older configuration for a moment, if one was applied just now.
-    const size_t count = std::min(ir.Sensors.size(), scene.State.IREmittersOn.size());
+    // These can be from different configurations for a moment, if one was applied just now.
+    const size_t count = std::min({ir.Sensors.size(), scene.IRBeams.size(), scene.State.IRHitDistances.size()});
     for (size_t i = 0; i < count; i++)
     {
-        if (!scene.State.IREmittersOn[i])
+        std::vector<IRBeamRay> rays = scene.IRBeams[i];
+        if (rays.empty())
         {
             continue;
         }
 
         const IRSensorConfig &sensor = ir.Sensors[i];
-        const std::optional<double> hitDistance = scene.State.IRHitDistances[i];
-        const float length = static_cast<float>(hitDistance.value_or(ir.MaxRange));
-
         const ImVec2 start(static_cast<float>(sensor.Position.X), static_cast<float>(sensor.Position.Y));
-        const float angle = static_cast<float>(sensor.Angle) / kRadiansToDegrees;
-        const ImVec2 end(start.x + length * std::cos(angle), start.y + length * std::sin(angle));
-
         const ImVec2 screenStart = viewport.ToScreen(scene.Pose.ToWorld(start));
-        const ImVec2 screenEnd = viewport.ToScreen(scene.Pose.ToWorld(end));
 
-        drawList->AddLine(screenStart, screenEnd, hitDistance ? kIRHitColor : kIRMissColor, 1.5f);
-        if (hitDistance)
+        const float axisAngle = static_cast<float>(sensor.Angle) / kRadiansToDegrees;
+        auto GetScreenEnd = [&](double rayAngle, double rayLength) {
+            const float angle = axisAngle + static_cast<float>(rayAngle);
+            const float length = static_cast<float>(rayLength);
+            return viewport.ToScreen(
+                scene.Pose.ToWorld(ImVec2(start.x + length * std::cos(angle), start.y + length * std::sin(angle))));
+        };
+
+        // Each ray is as bright as the light it carries, weakest first so that the strong ones near the axis are drawn
+        // over them. The weakest still show faintly, so the beam's width does.
+        std::ranges::sort(rays, {}, &IRBeamRay::Strength);
+        for (const IRBeamRay &ray : rays)
         {
-            drawList->AddCircleFilled(screenEnd, 3.0f, kIRHitColor);
+            const ImVec2 screenEnd = GetScreenEnd(ray.Angle, ray.HitDistance.value_or(ir.MaxRange));
+
+            ImVec4 color = ImGui::ColorConvertU32ToFloat4(ray.HitDistance ? kIRHitColor : kIRMissColor);
+            color.w *= kMinIRRayAlpha + (1.0f - kMinIRRayAlpha) * static_cast<float>(ray.Strength);
+            const ImU32 rayColor = ImGui::ColorConvertFloat4ToU32(color);
+
+            drawList->AddLine(screenStart, screenEnd, rayColor, 1.0f);
+            if (ray.HitDistance)
+            {
+                drawList->AddCircleFilled(screenEnd, 1.5f, rayColor);
+            }
+        }
+
+        // Where the axis meets a wall.
+        if (const std::optional<double> hitDistance = scene.State.IRHitDistances[i])
+        {
+            drawList->AddCircleFilled(GetScreenEnd(0.0, *hitDistance), 3.0f, kIRHitColor);
         }
     }
 }

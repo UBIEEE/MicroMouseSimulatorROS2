@@ -16,6 +16,7 @@ uses standard ROS message types, so any ROS 2 node can talk to it.
 - Robots are described by a YAML configuration file: their outline, wheels, encoders, IR sensors and buttons.
 - Mazes use the text format of [micromouseonline/mazefiles](https://github.com/micromouseonline/mazefiles)
 - The robot moves kinematically: it follows `cmd_vel` exactly, with no motor model. Walls stop it.
+- Optionally, its hardware can have [realistic errors](#hardware-errors): sensor noise and bias, mismatched wheels, and wheel slip.
 
 ## Building
 
@@ -77,6 +78,7 @@ micromouse_simulator [--config robot.yaml] [--maze maze.txt] [--headless] [--ros
 | `-c, --config <path>` | Configuration file, see [config/example.yaml](config/example.yaml). Without one, the defaults are used. |
 | `-m, --maze <path>`   | Maze file to load, instead of the configuration's `maze_file`.  |
 | `--headless`          | Run without the GUI.                                            |
+| `--realistic`         | Simulate [hardware errors](#hardware-errors), as if the configuration's `errors.enabled` was on. |
 | `-h, --help`          | Show the options.                                               |
 
 Values can also be given as `--maze=<path>`.
@@ -96,7 +98,7 @@ Units are SI (meters, radians, seconds). The robot frame follows ROS conventions
 | Topic                    | Type                     | Description |
 | ------------------------ | ------------------------ | ----------- |
 | `cmd_vel`                | `geometry_msgs/Twist`    | Robot velocity: `linear.x` (m/s) and `angular.z` (rad/s). Kept until the next message, unless `simulation.cmd_vel_timeout` is set. |
-| `ir/<sensor>/emitter`    | `std_msgs/Bool`          | Turns the sensor's IR emitter on or off. All emitters start off, and readings are 0 while it's off. |
+| `ir/<sensor>/emitter`    | `std_msgs/Bool`          | Turns the sensor's IR emitter on or off. All emitters start off, and readings are 0 while it's off (or only ambient light, with [hardware errors](#hardware-errors)). |
 | `buzzer`                 | `std_msgs/Float32`       | Buzzer frequency in Hz, 0 for off. It's only shown in the GUI, not played. |
 | `set_battery_voltage`    | `std_msgs/Float32`       | Battery voltage in V. Also settable from the GUI. |
 | `reset`                  | `std_msgs/Empty`         | Moves the robot back to the start and stops it. |
@@ -118,6 +120,8 @@ All of these are published at `simulation.publish_rate` (200 Hz by default).
 | `battery/voltage`        | `std_msgs/Float32`          | Battery voltage in V. |
 | `ground_truth/pose`      | `geometry_msgs/PoseStamped` | The robot's true pose, in the `maze` frame. |
 | `ground_truth/colliding` | `std_msgs/Bool`             | Whether a wall is blocking the robot. |
+
+Besides pressing the robot's buttons, you can click "Wave hand" in the GUI's Readings page to hold a hand in front of the IR sensors that face forward (within 45 degrees of straight ahead), for example to signal the robot to start.
 
 The maze frame's origin is the center of the maze's south-west (bottom left) corner post, +X is east and +Y is north.
 
@@ -148,10 +152,30 @@ In the file, lengths are in millimeters and angles in degrees. Points on the rob
 - `robot`: the outline used for collisions and drawing, the wheels and encoders, the battery voltage, the button names,
   and the IR sensors: each one's name, position and direction, and how they respond.
 - `simulation`: the publish rate, whether walls stop the robot, and a `cmd_vel` timeout.
+- `errors`: [hardware errors](#hardware-errors).
 
 Sensor and button names become topic names, so they can only contain letters, digits and underscores, and must start with a letter.
 
-Loading a configuration (at startup, with `load_config`, or from the GUI's File menu) turns the IR emitters off, releases the buttons, resets the battery voltage and moves the robot to the start. If it has a `maze_file`, that maze is loaded too, otherwise the current maze is kept.
+Loading a configuration (at startup, with `load_config`, or from the GUI's File menu) turns the IR emitters off, releases the buttons, resets the battery voltage and hardware errors, and moves the robot to the start. If it has a `maze_file`, that maze is loaded too, otherwise the current maze is kept.
+
+### Hardware errors
+
+By default the robot is ideal: its sensors are exact and it moves exactly as commanded. To see how your code copes with a more realistic robot, turn on hardware errors in any of these ways:
+
+- Run with `--realistic`.
+- Set `errors.enabled: true` in the configuration file.
+- In the GUI, open Pages > Errors, and check "Simulate hardware errors". You can also change each error there while the simulator runs. Changes made there aren't saved to the configuration file.
+
+| Error | Effect |
+| ----- | ------ |
+| IMU bias and noise | Added to each axis of the gyro and accelerometer. |
+| Gyro scale | The gyro measures slightly more or less than the robot turns. |
+| Wheel diameters | The robot moves further or less than its encoders say, and curves if its wheels differ. |
+| Track width | The robot turns less than its encoders say, because its tires scrub. |
+| Wheel slip | The wheels turn faster than the robot moves when it accelerates, and slower when it brakes. |
+| IR gain, ambient light and noise | IR sensors differ from each other, and their readings are noisy and never quite 0. |
+
+The default values are guesses at what's typical for a real robot, so turning errors on is enough to get started. [config/example.yaml](config/example.yaml) describes them all, and any that you leave out of your `errors` section keep those values. The `ground_truth` topics are always exact.
 
 ## Mazes
 

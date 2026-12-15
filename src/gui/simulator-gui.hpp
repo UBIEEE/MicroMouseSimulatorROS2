@@ -1,5 +1,6 @@
 #pragma once
 
+#include "errors-page.hpp"
 #include "maze-page.hpp"
 #include "readings-page.hpp"
 
@@ -40,9 +41,11 @@ class SimulatorGUI final
 
     MazePage m_mazePage;
     ReadingsPage m_readingsPage;
+    ErrorsPage m_errorsPage;
 
     bool m_isMazePageOpen = true;
     bool m_isReadingsPageOpen = true;
+    bool m_isErrorsPageOpen = false;
 
     std::string m_error;
     bool m_shouldQuit = false;

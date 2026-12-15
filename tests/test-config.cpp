@@ -60,6 +60,33 @@ TEST(Config, AbsoluteMazeFile)
     EXPECT_EQ(config->MazeFile, std::filesystem::path("/mazes/test.txt"));
 }
 
+TEST(Config, HardwareErrors)
+{
+    EXPECT_FALSE(Config().Errors.Enabled);
+
+    const std::expected<Config, std::string> config = Parse(R"(
+errors:
+  enabled: true
+  seed: 7
+  gyro_bias: [1, 2, -3]
+  track_width_scale: 1.1
+  ir_gain: [0.5, 2]
+)");
+    ASSERT_TRUE(config) << config.error();
+
+    ErrorConfig expected; // The rest keep their (realistic) defaults.
+    expected.Enabled = true;
+    expected.Seed = 7;
+    expected.GyroBias = {1.0, 2.0, -3.0};
+    expected.TrackWidthScale = 1.1;
+    expected.IRGain = {0.5, 2.0};
+    EXPECT_EQ(config->Errors, expected);
+
+    // The gains repeat if there are more sensors.
+    EXPECT_EQ(config->Errors.GetIRGain(1), 2.0);
+    EXPECT_EQ(config->Errors.GetIRGain(2), 0.5);
+}
+
 TEST(Config, Errors)
 {
     auto ExpectError = [](std::string_view yaml, std::string_view expectedError) {
@@ -78,6 +105,13 @@ TEST(Config, Errors)
     ExpectError("robot:\n  ir:\n    sensors:\n      - {x: 1, y: 2}", "every sensor needs a name");
     ExpectError("robot:\n  ir:\n    max_range: 10", "max_range");
     ExpectError("simulation:\n  publish_rate: 5000", "publish_rate");
+    ExpectError("errors:\n  gyro_bais: 1", "line 2: unknown setting errors.gyro_bais");
+    ExpectError("errors:\n  gyro_bias: 1", "line 2: errors.gyro_bias: expected a value per axis");
+    ExpectError("errors:\n  gyro_bias: [1, 2]", "expected a value per axis");
+    ExpectError("errors:\n  track_width_scale: 0", "track_width_scale");
+    ExpectError("errors:\n  ir_noise: -0.1", "ir_noise");
+    ExpectError("errors:\n  ir_gain: [1, -1]", "errors.ir_gain");
+    ExpectError("errors:\n  seed: -1", "errors.seed");
     ExpectError("- just\n- a list", "expected a map");
     ExpectError("robot: {", "line");
 }

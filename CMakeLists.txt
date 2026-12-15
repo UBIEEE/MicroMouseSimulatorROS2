@@ -148,6 +148,7 @@ if(MMS_BUILD_SIMULATOR)
         src/main.cpp
         src/ros/ros-bridge.cpp
         src/gui/app.cpp
+        src/gui/errors-page.cpp
         src/gui/file-dialog.cpp
         src/gui/maze-page.cpp
         src/gui/new-maze-modal.cpp

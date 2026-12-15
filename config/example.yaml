@@ -55,3 +55,30 @@ simulation:
   publish_rate: 200    # Hz, for all published topics. At most 1000.
   collisions: true     # Whether walls stop the robot.
   cmd_vel_timeout: 0   # s, stop the robot if no cmd_vel message arrives for this long. 0 disables.
+
+errors:
+  enabled: false
+  seed: 1  # For the noise. The same seed gives the same noise every time.
+
+  # IMU. Biases are constant, for each axis of the robot: [x, y, z]. Noise is a standard deviation, sampled every 1 ms.
+  gyro_bias: [0.2, -0.3, 0.5]            # deg/s
+  gyro_noise: 0.15                       # deg/s
+  gyro_scale: 1.01                       # Measured / actual yaw rate.
+  accelerometer_bias: [-0.15, -0.1, 0.2] # m/s^2
+  accelerometer_noise: 0.02              # m/s^2
+
+  # Actual / configured sizes. With these, the robot doesn't move at exactly the commanded velocities. Tires scrub when
+  # turning, so a real robot turns as if its wheels were further apart than they are.
+  left_wheel_diameter_scale: 1.01
+  right_wheel_diameter_scale: 0.995
+  track_width_scale: 1.03
+
+  # s^2/m, how much faster the wheels turn than the robot moves, for each m/s^2 of forward acceleration. At 0.003,
+  # that's 1.5% at 5 m/s^2. Ramp cmd_vel up and down: a sudden change is a huge acceleration, so the wheels slip a lot.
+  slip_per_acceleration: 0.003
+
+  # reading = gain * ideal reading + ambient + noise, limited to 0 to 1. Ambient light and noise are there even while
+  # the emitter is off. The gains are in the order of the sensors, and repeat if there are more sensors than gains.
+  ir_gain: [1.08, 0.94, 0.97, 1.04]
+  ir_ambient: 0.01
+  ir_noise: 0.005  # Standard deviation

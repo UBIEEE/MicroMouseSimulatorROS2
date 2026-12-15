@@ -32,6 +32,7 @@ enum OptionItD
     kConfig,
     kMaze,
     kHeadless,
+    kRealistic,
 };
 
 const CommandLine::Option kOptions[] = {
@@ -53,6 +54,12 @@ const CommandLine::Option kOptions[] = {
         .ID = kHeadless,
         .Names = {"headless"},
         .Help = "Run without the GUI",
+    },
+    {
+        .ID = kRealistic,
+        .Names = {"realistic"},
+        .Help = "Simulate sensor noise and bias, wheel slip and other hardware errors, as if the configuration's "
+                "errors.enabled was on",
     },
     {
         .ID = kHelp,
@@ -145,6 +152,13 @@ int main(int argc, char *argv[])
             rclcpp::shutdown();
             return 1;
         }
+    }
+
+    if (commandLine->Options.contains(kRealistic))
+    {
+        mms::ErrorConfig errors = simulator.GetErrors();
+        errors.Enabled = true;
+        simulator.SetErrors(errors);
     }
 
     const bool isHeadless = commandLine->Options.contains(kHeadless);

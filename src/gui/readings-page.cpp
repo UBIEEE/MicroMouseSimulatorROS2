@@ -6,6 +6,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <format>
 #include <numbers>
 #include <optional>
@@ -19,6 +20,8 @@ static constexpr ImGuiTableFlags kTableFlags =
 
 // A held button is pressed again every frame, so this only needs to be longer than a frame.
 static constexpr double kButtonPressDuration = 0.1; // s
+// Also extended every frame while the button is held, but long enough for a click to be noticed.
+static constexpr double kHandWaveDuration = 0.2; // s
 
 static constexpr double kRadiansToDegrees = 180.0 / std::numbers::pi;
 
@@ -50,6 +53,7 @@ void ReadingsPage::Present(bool *isOpen)
     PresentSensorTable(*config, state);
     ImGui::Spacing();
     PresentButtons(*config);
+    PresentHandButton(*config);
 }
 
 void ReadingsPage::PresentIRSensorTable(const Config &config, const SimulatorState &state)
@@ -105,9 +109,9 @@ void ReadingsPage::PresentSensorTable(const Config &config, const SimulatorState
     PresentRow("Left encoder", std::format("{} ticks", state.LeftEncoder));
     PresentRow("Right encoder", std::format("{} ticks", state.RightEncoder));
 
-    PresentRow("Gyro yaw", std::format("{:.1f} deg/s", state.AngularVelocity * kRadiansToDegrees + 0.0));
-    PresentRow("Accelerometer X", std::format("{:.3f} m/s^2", state.ForwardAcceleration + 0.0));
-    PresentRow("Accelerometer Y", std::format("{:.3f} m/s^2", state.LeftAcceleration + 0.0));
+    PresentRow("Gyro yaw", std::format("{:.1f} deg/s", state.Gyro[2] * kRadiansToDegrees + 0.0));
+    PresentRow("Accelerometer X", std::format("{:.3f} m/s^2", state.Accelerometer[0] + 0.0));
+    PresentRow("Accelerometer Y", std::format("{:.3f} m/s^2", state.Accelerometer[1] + 0.0));
 
     // The battery voltage can be changed here.
     ImGui::TableNextRow();
@@ -157,6 +161,20 @@ void ReadingsPage::PresentButtons(const Config &config)
             m_simulator.PressButton(i, kButtonPressDuration);
         }
     }
+}
+
+void ReadingsPage::PresentHandButton(const Config &config)
+{
+    const bool canSeeHand = std::ranges::any_of(config.Robot.IR.Sensors, &IRSensorConfig::FacesForward);
+    auto scopedDisabled = scoped::Disabled(!canSeeHand);
+
+    ImGui::Button("Wave hand", ImVec2(-FLT_MIN, 0.0f));
+    if (ImGui::IsItemActive())
+    {
+        m_simulator.WaveHand(kHandWaveDuration);
+    }
+    ImGui::SetItemTooltip("Hold a hand in front of the IR sensors that face forward.\n"
+                          "They only see it while their emitters are on.");
 }
 
 } // namespace mms::gui

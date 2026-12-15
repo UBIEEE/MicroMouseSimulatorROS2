@@ -8,6 +8,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace mms::gui
 {
@@ -63,6 +64,7 @@ class MazePage final
     {
         std::shared_ptr<const Config> Configuration;
         SimulatorState State;
+        std::vector<std::vector<IRBeamRay>> IRBeams; // Per sensor
         Maze CurrentMaze;
         RobotPose Pose;
         float CellWidth;
@@ -93,7 +95,7 @@ class MazePage final
     static void DrawWall(ImDrawList *drawList, const Viewport &viewport, const Scene &scene, const WallSpot &spot,
                          ImU32 color);
     static void DrawRobot(ImDrawList *drawList, const Viewport &viewport, const Scene &scene);
-    static void DrawIRSensorLines(ImDrawList *drawList, const Viewport &viewport, const Scene &scene);
+    static void DrawIRBeams(ImDrawList *drawList, const Viewport &viewport, const Scene &scene);
 
   private:
     Simulator &m_simulator;

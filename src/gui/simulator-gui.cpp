@@ -14,7 +14,7 @@ static constexpr float kRightDockWidth = 0.3f;
 static constexpr const char *kErrorPopupTitle = "Error";
 
 SimulatorGUI::SimulatorGUI(Simulator &simulator)
-    : m_simulator(simulator), m_mazePage(simulator), m_readingsPage(simulator)
+    : m_simulator(simulator), m_mazePage(simulator), m_readingsPage(simulator), m_errorsPage(simulator)
 {
 }
 
@@ -65,6 +65,7 @@ void SimulatorGUI::PresentMenuBar()
     {
         ImGui::MenuItem(m_mazePage.GetName(), nullptr, &m_isMazePageOpen);
         ImGui::MenuItem(m_readingsPage.GetName(), nullptr, &m_isReadingsPageOpen);
+        ImGui::MenuItem(m_errorsPage.GetName(), nullptr, &m_isErrorsPageOpen);
     }
 }
 
@@ -80,6 +81,21 @@ void SimulatorGUI::PresentPages()
     {
         DockNextWindowRight(m_readingsPage.GetName());
         m_readingsPage.Present(&m_isReadingsPageOpen);
+    }
+
+    if (m_isErrorsPageOpen)
+    {
+        // As a tab next to the readings, to leave room for the maze.
+        const ImGuiWindow *readings = ImGui::FindWindowByName(m_readingsPage.GetName());
+        if (readings && readings->DockId != 0)
+        {
+            ImGui::SetNextWindowDockID(readings->DockId, ImGuiCond_FirstUseEver);
+        }
+        else
+        {
+            DockNextWindowRight(m_errorsPage.GetName());
+        }
+        m_errorsPage.Present(&m_isErrorsPageOpen);
     }
 }
 

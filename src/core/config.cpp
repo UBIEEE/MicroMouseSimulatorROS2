@@ -8,12 +8,19 @@
 #include <format>
 #include <fstream>
 #include <initializer_list>
+#include <numbers>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 
 namespace mms
 {
+
+bool IRSensorConfig::FacesForward() const
+{
+    // The angle might not be wrapped.
+    return std::cos(Angle * std::numbers::pi / 180.0) > std::numbers::sqrt2 / 2.0;
+}
 
 double RobotConfig::GetCenterToBack() const
 {
@@ -23,6 +30,24 @@ double RobotConfig::GetCenterToBack() const
         minX = std::min(minX, point.X);
     }
     return -minX;
+}
+
+ErrorConfig ErrorConfig::Ideal()
+{
+    return ErrorConfig{
+        .GyroBias = {},
+        .GyroNoise = 0.0,
+        .GyroScale = 1.0,
+        .AccelerometerBias = {},
+        .AccelerometerNoise = 0.0,
+        .LeftWheelDiameterScale = 1.0,
+        .RightWheelDiameterScale = 1.0,
+        .TrackWidthScale = 1.0,
+        .SlipPerAcceleration = 0.0,
+        .IRGain = {},
+        .IRAmbient = 0.0,
+        .IRNoise = 0.0,
+    };
 }
 
 //
@@ -110,6 +135,27 @@ std::string Config::Validate() const
     if (!(Simulation.CmdVelTimeout >= 0.0))
     {
         return "simulation.cmd_vel_timeout: can't be negative";
+    }
+
+    if (Errors.Seed < 0)
+    {
+        return "errors.seed: can't be negative";
+    }
+    if (!(Errors.GyroScale > 0.0) || !(Errors.LeftWheelDiameterScale > 0.0) ||
+        !(Errors.RightWheelDiameterScale > 0.0) || !(Errors.TrackWidthScale > 0.0))
+    {
+        return "errors: gyro_scale, left_wheel_diameter_scale, right_wheel_diameter_scale and track_width_scale must "
+               "be positive";
+    }
+    if (!(Errors.GyroNoise >= 0.0) || !(Errors.AccelerometerNoise >= 0.0) || !(Errors.IRNoise >= 0.0) ||
+        !(Errors.IRAmbient >= 0.0) || !(Errors.SlipPerAcceleration >= 0.0))
+    {
+        return "errors: gyro_noise, accelerometer_noise, ir_noise, ir_ambient and slip_per_acceleration can't be "
+               "negative";
+    }
+    if (std::ranges::any_of(Errors.IRGain, [](double gain) { return !(gain >= 0.0); }))
+    {
+        return "errors.ir_gain: can't be negative";
     }
 
     return {};
@@ -215,6 +261,59 @@ Point ReadPoint(const YAML::Node &node, std::string_view path)
     return Point{As<double>(node[0], path), As<double>(node[1], path)};
 }
 
+void ReadAxes(const YAML::Node &map, std::string_view key, std::string_view path, std::array<double, 3> &axes)
+{
+    if (const YAML::Node node = map[std::string(key)])
+    {
+        const std::string axesPath = Join(path, key);
+        if (!node.IsSequence() || node.size() != axes.size())
+        {
+            throw ConfigError(std::format("{}{}: expected a value per axis, like [x, y, z]", Where(node), axesPath));
+        }
+        for (size_t i = 0; i < axes.size(); i++)
+        {
+            axes[i] = As<double>(node[i], axesPath);
+        }
+    }
+}
+
+void ReadErrors(const YAML::Node &map, std::string_view path, ErrorConfig &errors)
+{
+    ExpectMap(map, path);
+    CheckKeys(map, path,
+              {"enabled", "seed", "gyro_bias", "gyro_noise", "gyro_scale", "accelerometer_bias", "accelerometer_noise",
+               "left_wheel_diameter_scale", "right_wheel_diameter_scale", "track_width_scale", "slip_per_acceleration",
+               "ir_gain", "ir_ambient", "ir_noise"});
+
+    Read(map, "enabled", path, errors.Enabled);
+    Read(map, "seed", path, errors.Seed);
+
+    ReadAxes(map, "gyro_bias", path, errors.GyroBias);
+    Read(map, "gyro_noise", path, errors.GyroNoise);
+    Read(map, "gyro_scale", path, errors.GyroScale);
+    ReadAxes(map, "accelerometer_bias", path, errors.AccelerometerBias);
+    Read(map, "accelerometer_noise", path, errors.AccelerometerNoise);
+
+    Read(map, "left_wheel_diameter_scale", path, errors.LeftWheelDiameterScale);
+    Read(map, "right_wheel_diameter_scale", path, errors.RightWheelDiameterScale);
+    Read(map, "track_width_scale", path, errors.TrackWidthScale);
+    Read(map, "slip_per_acceleration", path, errors.SlipPerAcceleration);
+
+    if (const YAML::Node gains = map["ir_gain"])
+    {
+        const std::string gainsPath = Join(path, "ir_gain");
+        ExpectSequence(gains, gainsPath);
+
+        errors.IRGain.clear();
+        for (const YAML::Node &gain : gains)
+        {
+            errors.IRGain.push_back(As<double>(gain, gainsPath));
+        }
+    }
+    Read(map, "ir_ambient", path, errors.IRAmbient);
+    Read(map, "ir_noise", path, errors.IRNoise);
+}
+
 void ReadIR(const YAML::Node &map, std::string_view path, IRConfig &ir)
 {
     ExpectMap(map, path);
@@ -304,7 +403,7 @@ Config ReadConfig(const YAML::Node &root, const std::filesystem::path &baseDirec
     }
 
     ExpectMap(root, "");
-    CheckKeys(root, "", {"maze_file", "maze", "robot", "simulation"});
+    CheckKeys(root, "", {"maze_file", "maze", "robot", "simulation", "errors"});
 
     if (const YAML::Node mazeFile = root["maze_file"])
     {
@@ -332,6 +431,11 @@ Config ReadConfig(const YAML::Node &root, const std::filesystem::path &baseDirec
         Read(simulation, "publish_rate", "simulation", config.Simulation.PublishRate);
         Read(simulation, "collisions", "simulation", config.Simulation.Collisions);
         Read(simulation, "cmd_vel_timeout", "simulation", config.Simulation.CmdVelTimeout);
+    }
+
+    if (const YAML::Node errors = root["errors"])
+    {
+        ReadErrors(errors, "errors", config.Errors);
     }
 
     return config;
