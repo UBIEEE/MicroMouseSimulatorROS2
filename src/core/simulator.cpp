@@ -53,7 +53,7 @@ double UpdateAcceleration(std::deque<double> &velocityHistory, double velocity)
     return (velocityHistory.back() - velocityHistory.front()) / window;
 }
 
-int64_t GetTickPosition(double angle, int resolution)
+int64_t GetTickPosition(double angle, double resolution)
 {
     const double tickSeparation = 2.0 * std::numbers::pi / resolution;
     return static_cast<int64_t>(std::floor(angle / tickSeparation));

@@ -84,6 +84,24 @@ TEST(Simulator, DrivesStraight)
     EXPECT_NEAR(static_cast<double>(state.RightEncoder), expectedTicks, 1.0);
 }
 
+TEST(Simulator, DecimalEncoderResolution)
+{
+    Config config;
+    config.Robot.EncoderResolution = 117.257;
+    config.Simulation.CmdVelTimeout = 0.0;
+    Simulator simulator(config);
+    simulator.SetPose({.X = 450, .Y = 450, .Heading = 0.0}); // Middle of cell (2, 2)
+
+    // 10 turns, enough for the fraction to add up to several ticks.
+    simulator.SetVelocityCommand(0.0, 4 * kPi);
+    StepFor(simulator, 5.0);
+
+    const SimulatorState state = simulator.GetState();
+    const double expectedTicks = 10.0 * config.Robot.TrackWidth / config.Robot.WheelDiameter * 117.257;
+    EXPECT_NEAR(static_cast<double>(state.LeftEncoder), -expectedTicks, 1.0);
+    EXPECT_NEAR(static_cast<double>(state.RightEncoder), expectedTicks, 1.0);
+}
+
 TEST(Simulator, TurnsInPlace)
 {
     const Config config;

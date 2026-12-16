@@ -26,7 +26,7 @@ robot:
 
   track_width: 62           # Distance between the wheels' contact points.
   wheel_diameter: 23.5
-  encoder_resolution: 1024  # Ticks per wheel revolution.
+  encoder_resolution: 1024  # Ticks per wheel revolution (can be decimal if gears).
 
   battery_voltage: 8.4      # V, published on battery/voltage.
 

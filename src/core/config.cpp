@@ -94,7 +94,7 @@ std::string Config::Validate() const
     {
         return "robot.outline: needs at least 3 points";
     }
-    if (!(Robot.TrackWidth > 0.0) || !(Robot.WheelDiameter > 0.0) || Robot.EncoderResolution <= 0)
+    if (!(Robot.TrackWidth > 0.0) || !(Robot.WheelDiameter > 0.0) || !(Robot.EncoderResolution > 0.0))
     {
         return "robot: track_width, wheel_diameter and encoder_resolution must be positive";
     }

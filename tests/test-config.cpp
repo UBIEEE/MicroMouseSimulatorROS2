@@ -35,6 +35,7 @@ maze_file: mazes/test.txt
 maze:
   cell_width: 90
 robot:
+  encoder_resolution: 117.257
   buttons: [start]
   ir:
     max_range: 200
@@ -46,6 +47,7 @@ robot:
     EXPECT_EQ(config->MazeFile, std::filesystem::path("/base/mazes/test.txt"));
     EXPECT_EQ(config->Maze.CellWidth, 90.0);
     EXPECT_EQ(config->Maze.WallThickness, Config().Maze.WallThickness);
+    EXPECT_EQ(config->Robot.EncoderResolution, 117.257);
     EXPECT_EQ(config->Robot.Buttons, std::vector<std::string>{"start"});
     EXPECT_EQ(config->Robot.IR.MaxRange, 200.0);
     ASSERT_EQ(config->Robot.IR.Sensors.size(), 1u);
@@ -98,6 +100,7 @@ TEST(Config, Errors)
     ExpectError("robot:\n  track_widht: 50", "line 2: unknown setting robot.track_widht");
     ExpectError("robot:\n  track_width: wide", "line 2: robot.track_width: expected a number");
     ExpectError("robot:\n  track_width: -5", "track_width");
+    ExpectError("robot:\n  encoder_resolution: 0", "encoder_resolution");
     ExpectError("robot:\n  outline: [[0, 0], [1, 1]]", "at least 3 points");
     ExpectError("robot:\n  outline: [[0, 0, 0]]", "expected a point");
     ExpectError("robot:\n  buttons: [a, a]", "more than one button named \"a\"");

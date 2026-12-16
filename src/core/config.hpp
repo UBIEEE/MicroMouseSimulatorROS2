@@ -64,7 +64,7 @@ struct RobotConfig
 
     double TrackWidth = 62.0;
     double WheelDiameter = 23.5;
-    int EncoderResolution = 1024; // Ticks per wheel revolution.
+    double EncoderResolution = 1024.0; // Ticks per wheel revolution.
 
     double BatteryVoltage = 8.4; // V
 
