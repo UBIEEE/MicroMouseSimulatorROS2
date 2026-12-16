@@ -37,7 +37,7 @@ robot:
     # Readings are the normalized reflected intensity, falling off with the square of the distance: 1 at or closer
     # than saturation_distance, and 0 beyond max_range.
     saturation_distance: 30
-    max_range: 150
+    max_range: 180
 
     # Angles off-axis at which the emitter's output, or the receiver's sensitivity, drops to 50%. 0 reduces the beam to
     # a single exact ray.
