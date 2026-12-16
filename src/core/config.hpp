@@ -38,7 +38,7 @@ struct IRConfig
     // Readings are the normalized reflected intensity, falling off with the square of the distance: 1 at or closer
     // than the saturation distance, and 0 beyond the max range.
     double SaturationDistance = 30.0;
-    double MaxRange = 150.0;
+    double MaxRange = 180.0;
 
     // Angles off-axis at which the emitter's output, or the receiver's sensitivity, drops to 50%. Both are modeled as
     // cos^m patterns. 0 reduces the beam to a single exact ray.
