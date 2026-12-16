@@ -167,6 +167,12 @@ if(MMS_BUILD_SIMULATOR)
         ${sensor_msgs_TARGETS}
     )
     mms_set_warnings(micromouse_simulator)
+
+    # Installation. Keep the path to the ROS libraries in the installed executable, which CMake removes by default.
+    include(GNUInstallDirs)
+    set_target_properties(micromouse_simulator PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+    install(TARGETS micromouse_simulator RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(FILES config/example.yaml DESTINATION "${CMAKE_INSTALL_DATADIR}/micromouse_simulator")
 endif()
 
 ### Tests ###

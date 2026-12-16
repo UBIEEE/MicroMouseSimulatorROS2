@@ -67,6 +67,18 @@ ctest --preset release   # Optional: run the tests
 
 The executable is `./build/release/micromouse_simulator`. Use the `debug` preset for a debug build.
 
+### Installing
+
+Optionally, install the simulator, for example to `~/.local`:
+
+```sh
+cmake --install build/release --prefix ~/.local
+```
+
+This installs the executable to `~/.local/bin` (add it to your `PATH` if it isn't already there), and the example configuration to `~/.local/share/micromouse_simulator/example.yaml`.
+
+The installed executable still uses the ROS 2 libraries it was built with, so run it with ROS 2 sourced (or its conda environment active), and rebuild and reinstall it if you upgrade or move ROS 2.
+
 ## Running
 
 ```sh
